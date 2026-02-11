@@ -1,0 +1,22 @@
+[package]
+name = "udptl"
+version = "0.1.0"
+edition = "2024"
+description = "UDPTL (UDP Transport Layer) codec and socket for T.38 fax"
+license = "MIT"
+keywords = ["udptl", "t38", "fax", "telephony", "voip"]
+categories = ["network-programming", "multimedia::audio"]
+repository = "https://github.com/coral/udptl-rs"
+exclude = ["T38spec.pdf", "rfc7345.txt"]
+
+[features]
+default = ["tokio"]
+tokio = ["dep:tokio"]
+
+[dependencies]
+thiserror = "2"
+tracing = "0.1"
+tokio = { version = "1", features = ["net"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
