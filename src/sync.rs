@@ -1,6 +1,6 @@
 use std::net::{SocketAddr, UdpSocket};
 
-use tracing::{debug, trace};
+use tracing::debug;
 
 use crate::error::{Result, UdptlError};
 use crate::packet::{MAX_UDPTL_PACKET_SIZE, UdptlPacket};
@@ -61,47 +61,16 @@ impl UdptlSocket {
     }
 
     /// Encode an IFP packet as UDPTL with error recovery and send it.
+    ///
+    /// Recovery data is reduced to fit [`UdptlConfig::max_packet_size`].
+    /// Returns [`UdptlError::DatagramTooLarge`] if the primary alone cannot fit.
+    /// Failed sends leave the sequence number and recovery history unchanged.
     pub fn send_ifp(&self, ifp_data: &[u8]) -> Result<()> {
-        let (remote_addr, error_recovery) = {
-            let state = self.shared.state.lock().unwrap();
-            let addr = state.remote_addr.ok_or(UdptlError::NotConnected)?;
-            let recovery = state.prepare_error_recovery();
-            (addr, recovery)
-        };
-
-        let seq = self.shared.next_seq();
-
-        let pkt = UdptlPacket {
-            seq_number: seq,
-            primary_ifp: ifp_data.to_vec(),
-            error_recovery,
-        };
-        let encoded = pkt.encode();
-
-        if seq < 5 {
-            debug!(
-                "UDPTL TX seq={} raw_len={} hex={:02x?}",
-                seq,
-                encoded.len(),
-                &encoded[..encoded.len().min(64)]
-            );
-        }
-
-        self.socket.send_to(&encoded, remote_addr)?;
-
-        // Record in history after successful send
-        {
-            let mut state = self.shared.state.lock().unwrap();
-            state.record_sent(ifp_data.to_vec());
-        }
-
-        trace!(
-            "UDPTL sent seq={} ifp_len={} recovery={}",
-            seq,
-            ifp_data.len(),
-            pkt.error_recovery
-        );
-
+        let mut state = self.shared.state.lock().unwrap();
+        let remote = state.remote_addr.ok_or(UdptlError::NotConnected)?;
+        let encoded = state.prepare_packet(ifp_data)?;
+        self.socket.send_to(&encoded, remote)?;
+        state.record_sent(ifp_data.to_vec());
         Ok(())
     }
 

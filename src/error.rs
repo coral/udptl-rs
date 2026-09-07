@@ -19,6 +19,9 @@ pub enum UdptlError {
     #[error("trailing {count} bytes after packet end")]
     TrailingBytes { count: usize },
 
+    #[error("UDPTL datagram requires {size} bytes, exceeding the configured limit of {limit}")]
+    DatagramTooLarge { size: usize, limit: usize },
+
     #[error("remote address not set")]
     NotConnected,
 

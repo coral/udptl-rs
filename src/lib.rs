@@ -13,19 +13,20 @@
 //! # Features
 //!
 //! - **Sync socket** ([`UdptlSocket`]) — always available, wraps `std::net::UdpSocket`
-//! - **Async socket** ([`AsyncUdptlSocket`]) — requires the `tokio` feature (default)
+//! - **Async socket** (`AsyncUdptlSocket`) — requires the `tokio` feature (default)
 //! - **Pure codec** ([`UdptlPacket`]) — encode/decode without any socket, always available
 //!
 //! # Feature flags
 //!
 //! | Feature | Default | Description |
 //! |---------|---------|-------------|
-//! | `tokio` | yes | Enables [`AsyncUdptlSocket`] |
+//! | `tokio` | yes | Enables `AsyncUdptlSocket` |
 //!
 //! For sync-only usage: `udptl = { version = "0.1", default-features = false }`
 
 pub mod error;
 pub mod packet;
+pub mod recovery;
 pub(crate) mod state;
 pub mod sync;
 
@@ -34,6 +35,7 @@ pub mod async_socket;
 
 pub use error::{Result, UdptlError};
 pub use packet::{ErrorRecovery, MAX_UDPTL_PACKET_SIZE, UdptlPacket};
+pub use recovery::{ReceivedIfp, RedundancyReceiver};
 pub use state::{ErrorCorrectionScheme, UdptlConfig};
 pub use sync::UdptlSocket;
 

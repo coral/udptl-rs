@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use tokio::net::UdpSocket;
-use tracing::{debug, trace};
+use tracing::debug;
 
 use crate::error::{Result, UdptlError};
 use crate::packet::{MAX_UDPTL_PACKET_SIZE, UdptlPacket};
@@ -13,6 +13,7 @@ use crate::state::{UdptlConfig, UdptlShared};
 pub struct AsyncUdptlSocket {
     socket: UdpSocket,
     shared: UdptlShared,
+    send_lock: tokio::sync::Mutex<()>,
 }
 
 impl AsyncUdptlSocket {
@@ -20,6 +21,7 @@ impl AsyncUdptlSocket {
     pub fn new(socket: UdpSocket) -> Self {
         Self {
             socket,
+            send_lock: tokio::sync::Mutex::new(()),
             shared: UdptlShared::new(UdptlConfig::default()),
         }
     }
@@ -28,6 +30,7 @@ impl AsyncUdptlSocket {
     pub fn with_config(socket: UdpSocket, config: UdptlConfig) -> Self {
         Self {
             socket,
+            send_lock: tokio::sync::Mutex::new(()),
             shared: UdptlShared::new(config),
         }
     }
@@ -64,48 +67,26 @@ impl AsyncUdptlSocket {
     }
 
     /// Encode an IFP packet as UDPTL with error recovery and send it.
+    ///
+    /// Recovery data is reduced to fit [`UdptlConfig::max_packet_size`].
+    /// Returns [`UdptlError::DatagramTooLarge`] if the primary alone cannot fit.
+    /// Failed or cancelled sends leave the sequence number and history unchanged.
     pub async fn send_ifp(&self, ifp_data: &[u8]) -> Result<()> {
-        // Lock, copy values, drop lock before await
-        let (remote_addr, error_recovery) = {
+        // Serialize preparation through commit without holding a std mutex across await.
+        let _send = self.send_lock.lock().await;
+        let (remote, encoded) = {
             let state = self.shared.state.lock().unwrap();
-            let addr = state.remote_addr.ok_or(UdptlError::NotConnected)?;
-            let recovery = state.prepare_error_recovery();
-            (addr, recovery)
+            (
+                state.remote_addr.ok_or(UdptlError::NotConnected)?,
+                state.prepare_packet(ifp_data)?,
+            )
         };
-
-        let seq = self.shared.next_seq();
-
-        let pkt = UdptlPacket {
-            seq_number: seq,
-            primary_ifp: ifp_data.to_vec(),
-            error_recovery,
-        };
-        let encoded = pkt.encode();
-
-        if seq < 5 {
-            debug!(
-                "UDPTL TX seq={} raw_len={} hex={:02x?}",
-                seq,
-                encoded.len(),
-                &encoded[..encoded.len().min(64)]
-            );
-        }
-
-        self.socket.send_to(&encoded, remote_addr).await?;
-
-        // Record in history after successful send
-        {
-            let mut state = self.shared.state.lock().unwrap();
-            state.record_sent(ifp_data.to_vec());
-        }
-
-        trace!(
-            "UDPTL sent seq={} ifp_len={} recovery={}",
-            seq,
-            ifp_data.len(),
-            pkt.error_recovery
-        );
-
+        self.socket.send_to(&encoded, remote).await?;
+        self.shared
+            .state
+            .lock()
+            .unwrap()
+            .record_sent(ifp_data.to_vec());
         Ok(())
     }
 

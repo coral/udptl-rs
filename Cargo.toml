@@ -16,7 +16,7 @@ tokio = ["dep:tokio"]
 [dependencies]
 thiserror = "2"
 tracing = "0.1"
-tokio = { version = "1", features = ["net"], optional = true }
+tokio = { version = "1", features = ["net", "sync"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
